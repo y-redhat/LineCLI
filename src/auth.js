@@ -13,6 +13,7 @@ export class Auth {
     this.base = new BaseClient({ device: 'DESKTOPWIN', storage: this.storage });
     this.client = null;
     this.pendingSave = Promise.resolve();
+    this.loginEventsBound = false;
     this.base.on('update:authtoken', (t) => {
       try { this.base.authToken = t; } catch {}
       this.pendingSave = this.pendingSave
@@ -22,6 +23,8 @@ export class Auth {
   }
 
   _bindLoginEvents() {
+    if (this.loginEventsBound) return;
+    this.loginEventsBound = true;
     this.base.on('qrcall', (url) => ui.qr(url));
     this.base.on('pincall', (pin) => ui.pin(pin));
   }
@@ -47,9 +50,16 @@ export class Auth {
     }
   }
 
-  async loginFresh() {
+  async loginFresh({ email, password } = {}) {
     this._bindLoginEvents();
-    await this.base.loginProcess.login({});
+    if ((email && !password) || (!email && password)) {
+      throw new Error('メールアドレスとパスワードの両方を入力してください');
+    }
+    if (email) {
+      await this.base.loginProcess.login({ email, password });
+    } else {
+      await this.base.loginProcess.login({});
+    }
     this._wrap();
     await this.flush();
     return { ok: true };

@@ -21,6 +21,12 @@ export const ui = {
       process.stdout.write('\n');
     }
   },
+  async input(prompt) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      return await new Promise((resolve) => rl.question(prompt, resolve));
+    } finally { rl.close(); }
+  },
   async confirm(msg) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {

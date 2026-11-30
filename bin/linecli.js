@@ -20,6 +20,25 @@ async function shutdown(code) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
+async function loginFresh() {
+  ui.out('ログイン方法を選択してください:');
+  ui.out('  1) QRコード（推奨）');
+  ui.out('  2) メールアドレスとパスワード');
+  const method = (await ui.input('選択 [1/2、既定: 1]: ')).trim();
+  if (!method || method === '1') return auth.loginFresh();
+  if (method !== '2') throw new Error('1 または 2 を選択してください');
+
+  const email = (await ui.input('メールアドレス: ')).trim();
+  if (!email) throw new Error('メールアドレスが空です');
+  let password = await ui.hidden('パスワード（入力内容は表示されません）: ');
+  if (!password) throw new Error('パスワードが空です');
+  try {
+    return await auth.loginFresh({ email, password });
+  } finally {
+    password = '';
+  }
+}
+
 async function run(cmd, args) {
   const client = auth.client;
   if (cmd === 'probe') return oc.probe(client, args[0]);
@@ -70,7 +89,7 @@ async function main() {
   if (!r.ok) {
     if (r.reason === 'NO_TOKEN') ui.warn('初回ログインが必要です');
     else ui.err(`復元失敗 [${r.reason}] ${r.detail ?? ''}`);
-    await auth.loginFresh();
+    await loginFresh();
   }
   ui.ok('認証完了');
 
