@@ -1,0 +1,134 @@
+# LineCLI
+
+Termux/Android から LINE OpenChat (Square) を操作する Node.js コマンドラインツールです。LINEJS を利用して、チャット一覧、メンバー確認、メッセージ送受信、ローカルログの閲覧などを行います。
+
+> **注意:** これは APK ではありません。Android 版 Termux 上で実行する CLI です。LINE の利用規約・関連ルールに従って利用してください。自動送信や管理操作はアカウント制限につながる可能性があります。
+
+## 必要なもの
+
+- Android 端末と Termux
+- Node.js 22.18 以降（22.18+ / 24.11+ / 26+ の偶数メジャー版）
+- LINE アカウント。初回起動時に QR ログインします
+
+Node.js の対応版は利用する LINEJS の要件に基づきます。Termux のパッケージ提供状況は端末・配布元により異なる場合があります。
+
+## Termux へのインストール
+
+Termux は信頼できる配布元からインストールしてください。Termux で次を実行します:
+
+```bash
+pkg update
+pkg install -y git nodejs-lts
+```
+
+このリポジトリを取得してセットアップします:
+
+```bash
+git clone https://github.com/y-redhat/LineCLI.git
+cd LineCLI
+bash setup.sh
+```
+
+`setup.sh` は Node.js のバージョンを確認し、npm 依存関係をインストールして `linecli` コマンドを `$PREFIX/bin` に登録します。対応する Node.js が無い場合はセットアップがエラーで終了します。
+
+## 初回ログインと起動
+
+```bash
+linecli
+```
+
+初回は画面に表示された QR コードを LINE アプリで読み取ってログインします。次回以降は保存済みの認証情報を使って復元を試みます。認証情報やローカルの受信ログは `~/.line-cli/` に保存されます。共有端末ではこのフォルダを他人に見られないようにしてください。
+
+`linecli` を引数なしで起動すると `linecli>` の対話プロンプトが開きます。利用可能なコマンドは `help` で確認できます。プロンプトを閉じるには `exit` を入力します。
+
+## コマンド
+
+以下は対話プロンプト内で実行します。
+
+| コマンド | 説明 |
+|---|---|
+| `chats` | 参加中のOpenChatを一覧表示 |
+| `chat <名前またはMID>` | チャットの名前とMIDを確認 |
+| `members <名前またはMID> [件数]` | メンバーを表示（件数の既定値は200） |
+| `send <チャット> "<本文>" [件数] [間隔ms] [並列数]` | メッセージを送信 |
+| `logs <チャット> [件数]` | この端末に保存された受信ログを表示 |
+| `listen` | OpenChatの受信を開始 |
+| `listen-stop` | 受信を停止 |
+| `probe square` | Square関連APIメソッドを表示 |
+| `probe chat` | 参加中チャットのAPI情報を表示 |
+| `probe message` | 次に受信したメッセージのAPI情報を表示 |
+| `purge [チャットMID]` | ローカル保存ログを削除。MID省略時は全件削除 |
+| `help` | ヘルプを表示 |
+| `exit` | 終了 |
+
+### 使用例
+
+```text
+linecli> chats
+linecli> members "チャット名"
+linecli> send "チャット名" "こんにちは"
+linecli> listen
+```
+
+チャット名にスペースがある場合は引用符で囲みます。送信は連投を避けてください。複数件送信など一部の操作では確認が表示されます。
+
+### メンバーのキック・退出・削除
+
+これらの操作は影響範囲が異なり、取り消せない場合があります。操作対象を確認してから使用してください。操作時にMIDを含む文字列の入力確認が必要です。
+
+```text
+linecli> kick "チャット名" "メンバー名またはMID"
+linecli> kick "チャット名" ALL
+linecli> leave-chat "チャット名またはMID"
+linecli> delete-chat "チャット名またはMID"
+linecli> leave-square "チャット名またはMID"
+linecli> delete-square "チャット名またはMID"
+```
+
+- `kick` はリンク先OpenChatから指定メンバーを退出させます。メンバー名は完全一致で解決され、同名が複数いる場合はMID指定が必要です。
+- `kick ... ALL` は自分以外を順番に対象とします。APIエラーが発生したら残りの処理を停止します。
+- `leave-chat` は自分がトークから退出します。
+- `delete-chat` はトーク自体の削除を試みます。
+- `leave-square` はOpenChat全体から自分が退出します。
+- `delete-square` はOpenChat全体の削除を試みます。
+
+必要な権限は LINE サーバー側で判定されます。権限がない操作は失敗します。操作結果を確認せずに繰り返さないでください。
+
+## 引数付きで実行
+
+`chats`、`chat`、`members`、`send`、`logs`、`probe`、`listen` は引数付きの単発コマンドとしても実行できます:
+
+```bash
+linecli chats
+linecli chat "チャット名"
+linecli members "チャット名" 200
+linecli send "チャット名" "こんにちは" 1 300 4
+linecli logs "チャット名" 50
+linecli probe square
+linecli listen
+```
+
+キック・退出・削除の確認付き操作は、対話プロンプト内で実行してください。
+
+## トラブルシューティング
+
+- **Node.js のバージョンエラー:** `node --version` を確認し、対応版のNode.jsをTermuxからインストールしてください。
+- **`linecli: command not found`:** `bash setup.sh` をもう一度実行し、Termuxを再起動するか `export PATH="$PREFIX/bin:$PATH"` を実行してください。
+- **依存関係のエラー:** プロジェクトのディレクトリで `npm install` を実行してください。
+- **ログイン復元エラー:** 保存トークンが失効している可能性があります。表示された案内に従って再ログインしてください。
+
+## 開発・テスト
+
+```bash
+npm install
+npm test
+```
+
+## 参考
+
+- [LINEJS ドキュメント](https://linejs.evex.land/)
+- [LINEJS GitHub](https://github.com/evex-dev/linejs)
+
+## ライセンス
+
+このプロジェクトは [MIT License](./LICENSE) のもとで公開しています。

@@ -1,0 +1,7 @@
+/node_modules/
+/linejs/
+/.env
+/*.tmp
+/login.err.txt
+/login.out.txt
+/pnpm-lock.yaml
