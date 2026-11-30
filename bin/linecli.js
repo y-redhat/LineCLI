@@ -2,7 +2,7 @@
 import { Auth } from '../src/auth.js';
 import { db } from '../src/db.js';
 import { ui, ascii } from '../src/ui.js';
-import { promptLogin } from '../src/login.js';
+import { promptEmailLogin, promptLogin } from '../src/login.js';
 import { createListenSupervisor } from '../src/line.js';
 import * as oc from '../src/oc.js';
 
@@ -70,7 +70,9 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'login') {
     try {
-      await promptLogin(auth);
+      if (args[0] === '--email') await promptEmailLogin(auth);
+      else if (args.length) throw new Error('使用方法: linecli login [--email]');
+      else await promptLogin(auth);
       ui.ok('認証完了');
       await shutdown(0);
     } catch (e) {

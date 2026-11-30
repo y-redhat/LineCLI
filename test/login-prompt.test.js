@@ -13,17 +13,26 @@ afterEach(() => {
   ui.hidden = originalHidden;
 });
 
-test('login prompt offers QR and email/password choices and uses QR by default', async () => {
+test('login prompt offers both methods and does not default to QR on empty input', async () => {
   const output = [];
-  const authCalls = [];
   ui.out = (text) => output.push(text);
   ui.input = async () => '';
+  const auth = { async loginFresh() { assert.fail('must not default to QR login'); } };
+
+  await assert.rejects(() => promptLogin(auth), /メールログインは `linecli login --email`/);
+
+  assert.ok(output.some((line) => line.includes('1) QRコード')));
+  assert.ok(output.some((line) => line.includes('2) メールアドレスとパスワード')));
+});
+
+test('login prompt starts QR login only when the user enters 1', async () => {
+  const authCalls = [];
+  ui.out = () => {};
+  ui.input = async () => '1';
   const auth = { async loginFresh(options) { authCalls.push(options); } };
 
   await promptLogin(auth);
 
-  assert.ok(output.some((line) => line.includes('1) QRコード')));
-  assert.ok(output.some((line) => line.includes('2) メールアドレスとパスワード')));
   assert.deepEqual(authCalls, [undefined]);
 });
 
