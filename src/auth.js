@@ -34,6 +34,20 @@ export class Auth {
     return this.client;
   }
 
+  async _login(options) {
+    try {
+      await this.base.loginProcess.login(options);
+      return;
+    } catch (e) {
+      const detail = msg(e);
+      if (!this.base.authToken || !/^Request internal failed: status=404 method=getProfile(?:\s|$)/.test(detail)) {
+        throw e;
+      }
+      await this.base.loginProcess.ready({ skipCheck: true });
+      ui.warn('getProfile の確認が404で失敗しました。プロフィール未確認のまま認証トークンで続行します');
+    }
+  }
+
   async restore() {
     let cached;
     try { cached = await this.storage.get('.auth'); }
@@ -41,7 +55,7 @@ export class Auth {
     if (typeof cached !== 'string' || !cached) return { ok: false, reason: 'NO_TOKEN' };
     try {
       this.base.authToken = cached;
-      await this.base.loginProcess.login({ authToken: cached });
+      await this._login({ authToken: cached });
       this._wrap();
       return { ok: true };
     } catch (e) {
@@ -56,9 +70,9 @@ export class Auth {
       throw new Error('メールアドレスとパスワードの両方を入力してください');
     }
     if (email) {
-      await this.base.loginProcess.login({ email, password });
+      await this._login({ email, password });
     } else {
-      await this.base.loginProcess.login({});
+      await this._login({});
     }
     this._wrap();
     await this.flush();
