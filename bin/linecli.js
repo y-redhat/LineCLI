@@ -2,6 +2,7 @@
 import { Auth } from '../src/auth.js';
 import { db } from '../src/db.js';
 import { ui, ascii } from '../src/ui.js';
+import { promptLogin } from '../src/login.js';
 import { createListenSupervisor } from '../src/line.js';
 import * as oc from '../src/oc.js';
 
@@ -19,25 +20,6 @@ async function shutdown(code) {
 
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
-
-async function loginFresh() {
-  ui.out('ログイン方法を選択してください:');
-  ui.out('  1) QRコード（推奨）');
-  ui.out('  2) メールアドレスとパスワード');
-  const method = (await ui.input('選択 [1/2、既定: 1]: ')).trim();
-  if (!method || method === '1') return auth.loginFresh();
-  if (method !== '2') throw new Error('1 または 2 を選択してください');
-
-  const email = (await ui.input('メールアドレス: ')).trim();
-  if (!email) throw new Error('メールアドレスが空です');
-  let password = await ui.hidden('パスワード（入力内容は表示されません）: ');
-  if (!password) throw new Error('パスワードが空です');
-  try {
-    return await auth.loginFresh({ email, password });
-  } finally {
-    password = '';
-  }
-}
 
 async function run(cmd, args) {
   const client = auth.client;
@@ -85,15 +67,27 @@ async function run(cmd, args) {
 
 async function main() {
   ascii();
+  const [cmd, ...args] = process.argv.slice(2);
+  if (cmd === 'login') {
+    try {
+      await promptLogin(auth);
+      ui.ok('認証完了');
+      await shutdown(0);
+    } catch (e) {
+      ui.err(e?.message ?? String(e));
+      await shutdown(1);
+    }
+    return;
+  }
+
   const r = await auth.restore();
   if (!r.ok) {
     if (r.reason === 'NO_TOKEN') ui.warn('初回ログインが必要です');
     else ui.err(`復元失敗 [${r.reason}] ${r.detail ?? ''}`);
-    await loginFresh();
+    await promptLogin(auth);
   }
   ui.ok('認証完了');
 
-  const [cmd, ...args] = process.argv.slice(2);
   if (cmd) {
     try { await run(cmd, args); await shutdown(0); }
     catch (e) { ui.err(e?.message ?? String(e)); await shutdown(1); }
