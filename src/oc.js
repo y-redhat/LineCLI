@@ -57,7 +57,7 @@ function scrambleText(text) {
   return segments.join('');
 }
 
-function prepareOutgoingText(text, { easterEgg = false } = {}) {
+export function prepareOutgoingText(text, { easterEgg = false } = {}) {
   const body = easterEgg ? scrambleText(text) : text;
   return `${body}\n[SEC:${createSecurityCode()}]`;
 }

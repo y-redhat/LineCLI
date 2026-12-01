@@ -4,6 +4,9 @@ import { db } from '../src/db.js';
 import { ui, ascii } from '../src/ui.js';
 import { promptEmailLogin, promptLogin } from '../src/login.js';
 import { createListenSupervisor } from '../src/line.js';
+import { cfg } from '../src/config.js';
+import { parseAICommandArgs, parseAIBotArgs, runAICommand, startAIChatbot } from '../src/ai.js';
+import { parseFlowCommandArgs, runFlowFile } from '../src/flow.js';
 import * as oc from '../src/oc.js';
 
 const auth = new Auth();
@@ -63,12 +66,62 @@ async function run(cmd, args) {
     ui.ok('受信開始（Ctrl+Cで終了）');
     await new Promise(() => {});
   }
+  if (cmd === 'ai') {
+    const result = await runAICommand(client, args);
+    ui.out(result);
+    return;
+  }
+  if (cmd === 'aibot') {
+    const parsed = parseAIBotArgs(args);
+    supervisor = await startAIChatbot(client, parsed.nameOrMid, { model: parsed.model });
+    if (supervisor) await new Promise(() => {});
+    return;
+  }
+  if (cmd === 'flow') {
+    const parsed = parseFlowCommandArgs(args);
+    supervisor = await runFlowFile(client, parsed.filename, { model: parsed.model });
+    if (supervisor) await new Promise(() => {});
+    return;
+  }
   throw new Error('不明なコマンド: ' + cmd);
 }
 
 async function main() {
   ascii();
   const [cmd, ...args] = process.argv.slice(2);
+  if (cmd === 'groq-key') {
+    try {
+      if (args.length > 1 || (args.length === 1 && args[0] !== '--clear')) {
+        throw new Error('使用方法: linecli groq-key [--clear]');
+      }
+      if (args[0] === '--clear') {
+        cfg.deleteKey('groq');
+        ui.ok('Groq APIキーを削除しました');
+      } else {
+        const key = (await ui.hidden('Groq APIキー（入力内容は表示されません）: ')).trim();
+        if (!key) throw new Error('APIキーが空です');
+        cfg.setKey('groq', key);
+        ui.ok('Groq APIキーを保存しました');
+      }
+    } catch (e) {
+      ui.err(e?.message ?? String(e));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (cmd === 'ai') {
+    try {
+      const parsed = parseAICommandArgs(args);
+      if (parsed.high || parsed.listModels || !parsed.request) {
+        ui.out(await runAICommand(null, args));
+        return;
+      }
+    } catch (e) {
+      ui.err(e?.message ?? String(e));
+      process.exitCode = 1;
+      return;
+    }
+  }
   if (cmd === 'login') {
     try {
       if (args[0] === '--email') await promptEmailLogin(auth);

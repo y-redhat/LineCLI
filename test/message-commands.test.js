@@ -1,6 +1,8 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createNote, parseNoteArgs, parseSendArgs, sendScheduled } from '../src/oc.js';
+import { createChatSupervisor, makeBotHandler, startGlobal } from '../src/line.js';
 import { ui } from '../src/ui.js';
 
 const originalUi = {
@@ -142,4 +144,159 @@ test('send and note argument parsers accept --E only as a trailing option', () =
     easterEgg: false,
   });
   assert.throws(() => parseNoteArgs(['Room', 'hello', '--E', 'extra']), /末尾に1回だけ/);
+});
+
+test('AI bot replies to a direct mention with a security code and bounds reply length', async () => {
+  const sent = [];
+  let decisionOptions;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async (_text, options) => {
+      decisionOptions = options;
+      return { relevant: true, reply: `${'答'.repeat(250)}\nextra line` };
+    },
+  );
+  await handler({
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '質問です',
+    getMentions: () => [{ all: false, mid: 'my-mid' }],
+    getReplyTarget: () => null,
+    async reply(text) { sent.push(text); },
+  });
+
+  assert.equal(decisionOptions.triggered, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].split('\n').length, 2);
+  assert.equal([...sent[0].slice(0, sent[0].lastIndexOf('\n[SEC:'))].length, 160);
+  securityCode(sent[0]);
+});
+
+test('AI bot ignores unrelated messages and limits passive replies to one per cooldown', async () => {
+  const sent = [];
+  let aiCalls = 0;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => {
+      aiCalls++;
+      return { relevant: aiCalls !== 1, reply: '短い返信' };
+    },
+    { cooldownMs: 180_000 },
+  );
+  const makeMessage = (overrides = {}) => ({
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '雑談',
+    getMentions: () => [],
+    getReplyTarget: () => null,
+    async reply(text) { sent.push(text); },
+    ...overrides,
+  });
+
+  await handler(makeMessage());
+  assert.equal(sent.length, 0);
+  await handler(makeMessage());
+  await handler(makeMessage());
+  assert.equal(aiCalls, 2);
+  assert.equal(sent.length, 1);
+  securityCode(sent[0]);
+});
+
+test('AI bot ignores @all and its own messages', async () => {
+  let aiCalls = 0;
+  const decisions = [];
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async (_text, options) => {
+      aiCalls++;
+      decisions.push(options);
+      return { relevant: false, reply: '' };
+    },
+  );
+  const message = {
+    to: { id: 'chat-mid' },
+    text: 'all',
+    getMentions: () => [{ all: true }],
+    getReplyTarget: () => null,
+    async reply() {},
+  };
+  await handler({ ...message, isMyMessage: false });
+  await handler({ ...message, isMyMessage: true });
+  assert.equal(aiCalls, 1);
+  assert.equal(decisions[0].triggered, false);
+});
+
+test('AI bot applies the passive cooldown across chats', async () => {
+  let aiCalls = 0;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => { aiCalls++; return { relevant: true, reply: 'response' }; },
+    { cooldownMs: 180_000 },
+  );
+  const makeMessage = (chat) => ({
+    isMyMessage: false,
+    to: { id: chat },
+    text: '話題',
+    getMentions: () => [],
+    getReplyTarget: () => null,
+    async reply() {},
+  });
+
+  await handler(makeMessage('chat-one'));
+  await handler(makeMessage('chat-two'));
+  assert.equal(aiCalls, 1);
+});
+
+test('global listener can stop and restart without duplicate or stale handlers', async () => {
+  const client = new EventEmitter();
+  client.listen = () => Promise.resolve();
+  const received = [];
+  const listener = startGlobal(client, {
+    storeMessages: false,
+    onMessage: async (message) => received.push(message.text),
+  });
+
+  listener.start();
+  listener.stop();
+  client.emit('square:message', { text: 'stale' });
+  listener.start();
+  client.emit('square:message', { text: 'current' });
+  listener.stop();
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(received, ['current']);
+  assert.equal(client.listenerCount('square:message'), 1);
+});
+
+test('chat listener restart does not retain a stale retry loop or process stopped messages', async () => {
+  const chat = new EventEmitter();
+  chat.mid = 'chat-mid';
+  chat.name = 'Room';
+  let listenCalls = 0;
+  let handled = 0;
+  chat.listen = ({ signal }) => {
+    listenCalls++;
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+  };
+  const listener = createChatSupervisor(chat, {
+    storeMessages: false,
+    onMessage: async () => { handled++; },
+  });
+
+  listener.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  listener.stop();
+  chat.emit('message', { to: { id: 'chat-mid' } });
+  listener.start();
+  chat.emit('message', { to: { id: 'chat-mid' } });
+  await new Promise((resolve) => setImmediate(resolve));
+  listener.stop();
+  chat.emit('message', { to: { id: 'chat-mid' } });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(listenCalls, 2);
+  assert.equal(handled, 1);
+  assert.equal(chat.listenerCount('message'), 1);
 });

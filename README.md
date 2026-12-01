@@ -64,6 +64,13 @@ linecli login --email
 | `send <チャット> "<本文>" [件数] [間隔ms] [並列数] [--E]` | セキュリティコード付きメッセージを送信。`--E`で本文をランダムに並べ替え |
 | `note <チャット> "<本文>" [--E]` | OpenChatのノートを作成。`--E`で本文をランダムに並べ替え |
 | `logs <チャット> [件数]` | この端末に保存された受信ログを表示 |
+| `ai [--model ID] <指示>` | Groqエージェントが確認しながら、許可されたCommandを順番に実行 |
+| `ai --H [--model ID] <作成内容>` | 限定された作業領域で新しいコード案を作成する |
+| `ai --models` | 利用可能なGroqモデルIDを表示 |
+| `aibot [--model ID] [チャット名またはMID]` | 指定チャット、または確認後に全チャットでAI応答を開始 |
+| `aibot-stop` | AIボットを停止 |
+| `flow <file.lflow> [--model ID]` | 専用DSLスクリプトを実行・監視開始 |
+| `flow-stop` | 対話モードで実行中のflowを停止 |
 | `listen` | OpenChatの受信を開始 |
 | `listen-stop` | 受信を停止 |
 | `probe square` | Square関連APIメソッドを表示 |
@@ -72,6 +79,131 @@ linecli login --email
 | `purge [チャットMID]` | ローカル保存ログを削除。MID省略時は全件削除 |
 | `help` | ヘルプを表示 |
 | `exit` | 終了 |
+
+### Groq AI機能
+
+Groq APIキーは対話プロンプトの外で登録します。入力したキーは表示されず、`~/.line-cli/keys.json` にユーザー専用権限で保存されます。削除する場合は `linecli groq-key --clear` を実行してください。
+
+```bash
+linecli groq-key
+```
+
+`ai --models` でGroq APIキーから利用可能なモデルを確認し、`--model <ID>` で `ai`、`ai --H`、`aibot` ごとに選択できます。省略時は `llama-3.3-70b-versatile` を使います。
+
+通常の `ai` エージェントは参加中チャットの一覧・情報・ローカル受信ログを確認できます。明示的に依頼されたメッセージ送信は、内容を表示してから確認を求めます。キック・退出・削除などの管理操作やシェル実行は許可されません。
+
+`ai --H` は新しいCommand/関数のコード案を作るモードです。`package.json` のあるプロジェクト内で実行してください。指示文はGroqへ送信されるため、秘密情報を含めないでください。作業ディレクトリ内の限定されたソースファイル、Node.js/OSの基本情報、インストール済みLineJSの型定義や公式ドキュメントを必要な範囲だけ参照できます。選んだソースファイルの内容をGroqへ送る前に、ファイルごとに確認を求めます。作成したコードは構文検査後に `src/ai-generated/` へ保存できますが、保存前にコード全体の確認が必要です。生成コードは自動実行・Command登録されないため、レビューしてから手動で組み込んでください。`AI,readme!.txt`、認証情報・秘密ファイルは読み取り対象外です。任意URLへのアクセスや任意シェルコマンド実行はできません（検査はコードを実行しないNode.js構文確認のみ）。
+
+`aibot` は指定チャットだけを対象にできます。チャット名/MIDを省略すると全チャットが対象となり、開始前に警告と `AIBOT ALL <件数>` の入力確認が表示されます。ボットは自分宛てメンション・返信を優先し、それ以外の自発的な返信は全対象チャットを通じて最大3分に1回までに制限します。メッセージがアカウント所有者に関係するとAIが判定した場合だけ短く返信し、各返信には20文字の `[SEC:...]` コードが付きます。AIボットの受信内容はローカルログへ保存しません。停止は `aibot-stop` または Ctrl+C です。
+
+### flow DSL
+
+`flow`は既存Commandの文字列を組み合わせる機能ではなく、LineCLI専用の小さなスクリプト言語です。JavaScript評価、シェル実行、任意のファイル・ネットワークアクセスはありません。UTF-8の`.lflow`ファイルを作り、対話モードまたは単発コマンドから実行します。ファイルサイズは64,000 bytesまでです。
+
+```text
+let rooms = openchats()
+for room in rooms {
+  if room.name contains "相談" {
+    print room.mid
+  }
+}
+
+watch "チャット名" {
+  if message.text contains "営業時間" {
+    let recent = history(message.chat.mid, 5)
+    let context = {
+      question: message.text,
+      recent_messages: recent,
+      policy: "営業時間は平日です"
+    }
+    let answer = ai("質問に短く回答してください", context)
+    print answer
+  }
+}
+```
+
+#### 文の書き方
+
+1文は改行または`;`で区切ります。`#`から行末まではコメントです。ブロックは`{`と`}`で囲みます。
+
+| 文 | 書式 | 説明 |
+|---|---|---|
+| 変数を作る | `let 名前 = 式` | 同じスコープ内で同じ名前は再定義できません |
+| 変数を更新 | `set 名前 = 式` または `名前 = 式` | 定義済みの変数を更新します |
+| 値を表示 | `print 式` | CLIに値を出力します |
+| 条件分岐 | `if 条件 { ... } else { ... }` | `else if`も使えます |
+| 回数ループ | `repeat 回数 times { ... }` | `times`は省略可能。回数は0〜100の整数です |
+| 条件ループ | `while 条件 limit 上限 { ... }` | 上限は1〜100の整数。上限までに条件がfalseにならない場合はエラーです |
+| 配列ループ | `for 名前 in 配列 { ... }` | 配列の各要素を順番に処理します。最大200要素です |
+| 受信監視 | `watch 対象 { ... }` | ファイル最上位でのみ使えます。受信ごとにブロックを実行します |
+
+ループ内の`iteration`は0から始まる現在の繰り返し番号です。`for`では指定した要素変数も使えます。ループや条件ブロック内で作った`let`変数はそのブロック内のスコープに属します。`set`は親スコープで定義済みの変数も更新できます。
+
+#### 値と式
+
+| 値 | 例 |
+|---|---|
+| 文字列 | `"こんにちは"`、`"改行\n次の行"` |
+| 数値 | `3`、`2.5` |
+| 真偽値・空値 | `true`、`false`、`null` |
+| 配列 | `["a", "b"]` |
+| オブジェクト | `{name: "相談", limit: 5}`、`{"chat-name": "相談"}` |
+| 変数・プロパティ | `rooms`、`room.name`、`message.chat.mid` |
+| 配列の要素 | `rooms[0]` |
+| 組み込み関数 | `count(rooms)` |
+
+識別子（変数名など）は英字または`_`で始まり、英数字と`_`を使えます。文字列は二重引用符で囲み、JSON形式のエスケープ（例: `\n`、`\"`、`\\`）が使えます。配列とオブジェクトの要素はカンマで区切ります。オブジェクトのキーは識別子または二重引用符で囲んだ文字列です。
+
+| 優先順位 | 演算子 | 用途 |
+|---:|---|---|
+| 1（低） | `or` | 論理OR |
+| 2 | `and` | 論理AND |
+| 3 | `==` `!=` `<` `<=` `>` `>=` `contains` | 比較・包含判定 |
+| 4 | `+` `-` | 加算・減算。`+`は文字列同士の連結にも使えます |
+| 5 | `*` `/` `%` | 乗算・除算・剰余 |
+| 6（高） | `not` `-`（単項） | 論理否定・符号反転 |
+
+括弧で評価順を指定できます。`contains`は左辺が文字列なら部分文字列を、配列なら要素を検索します。`==`/`!=`は厳密比較（型変換なし）、大小比較は数値同士に対応します。`and`、`or`、`not`と`if`/`while`では、`false`、`null`、`0`、空文字列をfalseとして扱います。0による除算・剰余はエラーです。
+
+#### 組み込み関数
+
+| 関数 | 戻り値・制約 |
+|---|---|
+| `openchats()` | 参加中のチャットを`[{name, mid}, ...]`として返します |
+| `count(値)` | 文字列の長さまたは配列の要素数を返します |
+| `history(チャット, 件数)` | ローカル受信履歴を`[{ts, from, text}, ...]`で返します。件数は1〜30。チャットには名前、MID、または`{mid: ...}`を指定できます |
+| `sleep(ミリ秒)` | 指定時間待機します。0〜60,000の整数。停止時は待機も中断します |
+| `ai("指示"[, コンテキスト[, ["ツール名", ...]]])` | Groqに指示と任意のコンテキストを送り、応答テキストを返します |
+
+AIを使うスクリプトは、実行前にGroq送信の警告と`FLOW RUN <ファイル名>`の確認が表示されます。コンテキストにはスクリプトが選んだ値だけが送られます。AIにツールを使わせるには、3番目の引数に許可リストを明記します。利用可能な名前は`list_chats`、`chat_info`、`recent_messages`、`send_message`です。ツールは`watch`内で対象チャットを指定した場合だけ利用できます。送信先も監視対象チャットに限定され、AIが送信を選んだ場合のみ実行されます。ツール引数は通常の変数ではなく、文字列リテラルの配列で書きます。
+
+```text
+watch "サポート" {
+  if message.text contains "問い合わせ" {
+    let context = {question: message.text, recent: history(message.chat.mid, 5)}
+    let result = ai("必要なら短く回答してください", context, ["recent_messages", "send_message"])
+    print result
+  }
+}
+```
+
+#### 受信監視とイベント値
+
+対象をチャット名またはMIDで明示します。複数対象は配列で指定できます（チャット情報オブジェクトも指定可能）。
+
+```text
+let rooms = openchats()
+watch [rooms[0], "別のチャットMID"] {
+  print message.chat.name
+  print message.text
+}
+```
+
+受信イベント内で使える`message`は次の値を持つオブジェクトです: `message.text`（本文）、`message.chat.name`、`message.chat.mid`、`message.from`（送信者MID）、`message.timestamp`（受信時刻）。自分が送ったメッセージはイベント対象外です。
+
+全チャットを監視するときだけ`watch all { ... }`と記述でき、起動時に警告と`FLOW ALL <件数>`の入力確認が表示されます。`watch openchats()`や参加中全チャットを列挙した配列で暗黙に全チャットへ広げることはできません。
+
+安全のため、1スクリプト最大10個の`watch`、イベントあたり最大1,000実行ステップ、最大20件の受信キューを設定しています。ループ回数は最大100回、配列は最大200件です。AI呼び出しはイベントあたり5回・1分10回まで、AI送信はイベントあたり3件・1分5件までで、送信間隔は3秒以上です。AI呼び出し・送信の分間制限は実行中プロセス内で適用されます。チャット本文は信頼できない入力として扱ってください。スクリプトが`watch`を含む場合は受信を継続します。対話モードでは`flow-stop`、単発起動ではCtrl+Cで停止できます。
 
 ### 使用例
 
@@ -110,7 +242,7 @@ linecli> delete-square "チャット名またはMID"
 
 ## 引数付きで実行
 
-`chats`、`chat`、`members`、`send`、`note`、`logs`、`probe`、`listen` は引数付きの単発コマンドとしても実行できます:
+`chats`、`chat`、`members`、`send`、`note`、`logs`、`ai`、`aibot`、`flow`、`probe`、`listen` は引数付きの単発コマンドとしても実行できます:
 
 ```bash
 linecli login
@@ -121,6 +253,13 @@ linecli send "チャット名" "こんにちは" 1 300 4
 linecli send "チャット名" "こんにちは" 1 300 4 --E
 linecli note "チャット名" "お知らせです" --E
 linecli logs "チャット名" 50
+linecli ai "参加中のチャットを確認して、直近の話題を要約して"
+linecli ai --models
+linecli ai --model llama-3.3-70b-versatile "チャット一覧を確認して"
+linecli ai --H --model llama-3.3-70b-versatile "このプロジェクト用の簡単なヘルパーを作る"
+linecli aibot --model llama-3.3-70b-versatile "チャット名"
+linecli aibot --model llama-3.3-70b-versatile
+linecli flow automation.lflow --model llama-3.3-70b-versatile
 linecli probe square
 linecli listen
 ```
@@ -150,13 +289,19 @@ bash setup.sh
 
 ## バージョン履歴と過去版
 
-現在のGitHub版は **v1.0.1** です。各バージョンはGitタグから取得できます。過去版を使う場合は、clone先のディレクトリで次を実行してください:
+バージョンごとのソースはGitタグから取得できます。過去版を使う場合は、clone先のディレクトリで次を実行してください:
 
 ```bash
 git fetch --tags origin
-git switch --detach v1.0.0
+git switch --detach v1.0.1
 bash setup.sh
 ```
+
+| バージョン | ソース |
+|---|---|
+| v2.0.0 | [GitHub v2.0.0](https://github.com/y-redhat/LineCLI/tree/v2.0.0) |
+| v1.0.1 | [GitHub v1.0.1](https://github.com/y-redhat/LineCLI/tree/v1.0.1) |
+| v1.0.0 | [GitHub v1.0.0](https://github.com/y-redhat/LineCLI/tree/v1.0.0) |
 
 最新版へ戻る場合:
 

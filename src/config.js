@@ -47,6 +47,11 @@ export const cfg = {
     k[p] = { key, updatedAt: Date.now() };
     writeJ(FILES.keys, k);
   },
+  deleteKey(p) {
+    const k = readJ(FILES.keys, {});
+    delete k[p];
+    writeJ(FILES.keys, k);
+  },
   getKey(p) { return readJ(FILES.keys, {})[p]?.key ?? null; },
   listKeys() { return readJ(FILES.keys, {}); },
   settings() { return readJ(FILES.settings, { retentionDays: 14, maxMessages: 5000 }); },
