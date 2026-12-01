@@ -1,4 +1,5 @@
 import readline from 'node:readline';
+import packageJson from '../package.json' with { type: 'json' };
 
 export const ui = {
   out: (s = '') => process.stdout.write(s + '\n'),
@@ -51,5 +52,5 @@ export function ascii() {
     '| |___ | || |\\  | |___  | |___| |___ | | ',
     '|_____|___|_| \\_|_____|  \\____|_____|___|',
   ].join('\n') + '\x1b[0m');
-  ui.out('  LINECLI  v1.0.1  (linejs 3.6.12 / Termux)\n');
+  ui.out(`  LINECLI  v${packageJson.version}  (linejs 3.6.12 / Termux)\n`);
 }

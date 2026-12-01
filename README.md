@@ -299,6 +299,7 @@ bash setup.sh
 
 | バージョン | ソース |
 |---|---|
+| v2.0.1 | [GitHub v2.0.1](https://github.com/y-redhat/LineCLI/tree/v2.0.1) |
 | v2.0.0 | [GitHub v2.0.0](https://github.com/y-redhat/LineCLI/tree/v2.0.0) |
 | v1.0.1 | [GitHub v1.0.1](https://github.com/y-redhat/LineCLI/tree/v1.0.1) |
 | v1.0.0 | [GitHub v1.0.0](https://github.com/y-redhat/LineCLI/tree/v1.0.0) |
