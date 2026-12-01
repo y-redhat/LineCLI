@@ -12,7 +12,7 @@ export function startRepl({ auth, oc, supervisor }) {
     try {
       if (!cmd) {}
       else if (cmd === 'exit' || cmd === 'quit') rl.close();
-      else if (cmd === 'help') ui.out('chats | chat <name|mid> | members <name|mid> [limit] | kick <chat> <member name|MID|ALL> | leave-chat <chat> | delete-chat <chat> | leave-square <chat> | delete-square <chat> | send <name|mid> <text> [count] [interval] [concurrency] | logs <name|mid> [limit] | listen | listen-stop | probe <square|chat|message> | purge [chat|mid]');
+      else if (cmd === 'help') ui.out('chats | chat <name|mid> | members <name|mid> [limit] | kick <chat> <member name|MID|ALL> | leave-chat <chat> | delete-chat <chat> | leave-square <chat> | delete-square <chat> | send <name|mid> <text> [count] [interval] [concurrency] [--E] | note <name|mid> <text> [--E] | logs <name|mid> [limit] | listen | listen-stop | probe <square|chat|message> | purge [chat|mid]');
       else if (cmd === 'chats') ui.out((await oc.listChats(auth.client)).map((x) => `${x.name}  ${x.mid}`).join('\n'));
       else if (cmd === 'chat') ui.ok(`${(await oc.getChat(auth.client, args[0])).name}`);
       else if (cmd === 'members') ui.out((await oc.members(auth.client, args[0], { limit: +(args[1] ?? 200) })).map((m) => `${m.name}  ${m.mid}`).join('\n'));
@@ -20,7 +20,14 @@ export function startRepl({ auth, oc, supervisor }) {
       else if (['leave-chat', 'delete-chat', 'leave-square', 'delete-square'].includes(cmd)) {
         await oc.removeChat(auth.client, args[0], { action: cmd });
       }
-      else if (cmd === 'send') await oc.sendScheduled(auth.client, args[0], args[1], { count: +(args[2] ?? 1), interval: +(args[3] ?? 300), concurrency: +(args[4] ?? 4) });
+      else if (cmd === 'send') {
+        const parsed = oc.parseSendArgs(args);
+        await oc.sendScheduled(auth.client, parsed.nameOrMid, parsed.text, parsed.options);
+      }
+      else if (cmd === 'note') {
+        const parsed = oc.parseNoteArgs(args);
+        await oc.createNote(auth.client, parsed.nameOrMid, parsed.text, { easterEgg: parsed.easterEgg });
+      }
       else if (cmd === 'logs') {
         const r = await oc.resolveChat(auth.client, args[0]);
         ui.out(oc.logs(r.mid, +(args[1] ?? 50)).map((m) => `${new Date(m.ts).toISOString()}  ${m.from ?? ''}  ${m.text}`).join('\n'));

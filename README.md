@@ -61,7 +61,8 @@ linecli login --email
 | `chats` | 参加中のOpenChatを一覧表示 |
 | `chat <名前またはMID>` | チャットの名前とMIDを確認 |
 | `members <名前またはMID> [件数]` | メンバーを表示（件数の既定値は200） |
-| `send <チャット> "<本文>" [件数] [間隔ms] [並列数]` | メッセージを送信 |
+| `send <チャット> "<本文>" [件数] [間隔ms] [並列数] [--E]` | セキュリティコード付きメッセージを送信。`--E`で本文をランダムに並べ替え |
+| `note <チャット> "<本文>" [--E]` | OpenChatのノートを作成。`--E`で本文をランダムに並べ替え |
 | `logs <チャット> [件数]` | この端末に保存された受信ログを表示 |
 | `listen` | OpenChatの受信を開始 |
 | `listen-stop` | 受信を停止 |
@@ -78,10 +79,12 @@ linecli login --email
 linecli> chats
 linecli> members "チャット名"
 linecli> send "チャット名" "こんにちは"
+linecli> send "チャット名" "こんにちは" --E
+linecli> note "チャット名" "お知らせです"
 linecli> listen
 ```
 
-チャット名にスペースがある場合は引用符で囲みます。送信は連投を避けてください。複数件送信など一部の操作では確認が表示されます。
+チャット名や本文にスペースがある場合は引用符で囲みます。メッセージとノートには毎回、英数字と記号を含む20文字の`[SEC:...]`コードが末尾に付きます。`--E`を付けると本文の文字をランダムに並べ替えます（暗号化・秘匿化ではありません）。複数件送信など一部の操作では確認が表示されます。
 
 ### メンバーのキック・退出・削除
 
@@ -107,7 +110,7 @@ linecli> delete-square "チャット名またはMID"
 
 ## 引数付きで実行
 
-`chats`、`chat`、`members`、`send`、`logs`、`probe`、`listen` は引数付きの単発コマンドとしても実行できます:
+`chats`、`chat`、`members`、`send`、`note`、`logs`、`probe`、`listen` は引数付きの単発コマンドとしても実行できます:
 
 ```bash
 linecli login
@@ -115,6 +118,8 @@ linecli chats
 linecli chat "チャット名"
 linecli members "チャット名" 200
 linecli send "チャット名" "こんにちは" 1 300 4
+linecli send "チャット名" "こんにちは" 1 300 4 --E
+linecli note "チャット名" "お知らせです" --E
 linecli logs "チャット名" 50
 linecli probe square
 linecli listen
@@ -142,6 +147,24 @@ bash setup.sh
 ```
 
 `git pull --ff-only` がローカル変更のため失敗した場合、変更内容を確認してから対処してください。認証情報はプロジェクト内ではなく `~/.line-cli/` に保存されるので、通常の更新では消えません。
+
+## バージョン履歴と過去版
+
+現在のGitHub版は **v1.0.1** です。各バージョンはGitタグから取得できます。過去版を使う場合は、clone先のディレクトリで次を実行してください:
+
+```bash
+git fetch --tags origin
+git switch --detach v1.0.0
+bash setup.sh
+```
+
+最新版へ戻る場合:
+
+```bash
+git switch main
+git pull --ff-only origin main
+bash setup.sh
+```
 
 ## 開発・テスト
 

@@ -35,11 +35,12 @@ async function run(cmd, args) {
     return;
   }
   if (cmd === 'send') {
-    return oc.sendScheduled(client, args[0], args[1], {
-      count: +(args[2] ?? 1),
-      interval: +(args[3] ?? 300),
-      concurrency: +(args[4] ?? 4),
-    });
+    const parsed = oc.parseSendArgs(args);
+    return oc.sendScheduled(client, parsed.nameOrMid, parsed.text, parsed.options);
+  }
+  if (cmd === 'note') {
+    const parsed = oc.parseNoteArgs(args);
+    return oc.createNote(client, parsed.nameOrMid, parsed.text, { easterEgg: parsed.easterEgg });
   }
   if (cmd === 'members') {
     const list = await oc.members(client, args[0], { limit: +(args[1] ?? 200) });

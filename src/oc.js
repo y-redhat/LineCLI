@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { cfg } from './config.js';
 import { ui } from './ui.js';
 import { db } from './db.js';
@@ -17,6 +18,88 @@ export function midStr(v) {
 const chatMid = (c) => midStr(readValue(c, 'mid') ?? readValue(c, 'squareChatMid'));
 const chatName = (c) => String(readValue(c, 'name') ?? '');
 const msg = (e) => String(e?.message ?? e);
+
+const SECURITY_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*_-+=?';
+const SECURITY_CODE_SPECIALS = '!@#$%^&*_-+=?';
+let previousSecurityCode = null;
+
+function createSecurityCode() {
+  let code;
+  do {
+    code = Array.from(
+      { length: 20 },
+      () => SECURITY_CODE_ALPHABET[randomInt(SECURITY_CODE_ALPHABET.length)],
+    ).join('');
+  } while (
+    code === previousSecurityCode ||
+    ![...code].some((character) => SECURITY_CODE_SPECIALS.includes(character))
+  );
+  previousSecurityCode = code;
+  return code;
+}
+
+function scrambleText(text) {
+  const segments = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text)]
+    .map(({ segment }) => segment);
+  const original = segments.join('');
+
+  for (let i = segments.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [segments[i], segments[j]] = [segments[j], segments[i]];
+  }
+
+  if (segments.length > 1 && segments.join('') === original) {
+    const firstDifferent = segments.findIndex((segment) => segment !== segments[0]);
+    if (firstDifferent > 0) {
+      [segments[0], segments[firstDifferent]] = [segments[firstDifferent], segments[0]];
+    }
+  }
+  return segments.join('');
+}
+
+function prepareOutgoingText(text, { easterEgg = false } = {}) {
+  const body = easterEgg ? scrambleText(text) : text;
+  return `${body}\n[SEC:${createSecurityCode()}]`;
+}
+
+function extractEasterEgg(args) {
+  const optionIndexes = args
+    .map((arg, index) => arg === '--E' && index >= 2 ? index : -1)
+    .filter((index) => index !== -1);
+  if (args.length > 2 && args.slice(0, 2).includes('--E')) {
+    throw new Error('--Eは本文の後ろに指定してください');
+  }
+  if (optionIndexes.length > 1 || (optionIndexes.length === 1 && optionIndexes[0] !== args.length - 1)) {
+    throw new Error('--Eはコマンド末尾に1回だけ指定できます');
+  }
+  const easterEgg = optionIndexes.length === 1;
+  return { args: easterEgg ? args.slice(0, -1) : args, easterEgg };
+}
+
+export function parseSendArgs(args) {
+  const parsed = extractEasterEgg(args);
+  if (parsed.args.length > 5) throw new Error('send の引数が多すぎます');
+  return {
+    nameOrMid: parsed.args[0],
+    text: parsed.args[1],
+    options: {
+      count: +(parsed.args[2] ?? 1),
+      interval: +(parsed.args[3] ?? 300),
+      concurrency: +(parsed.args[4] ?? 4),
+      easterEgg: parsed.easterEgg,
+    },
+  };
+}
+
+export function parseNoteArgs(args) {
+  const parsed = extractEasterEgg(args);
+  if (parsed.args.length !== 2) throw new Error('使用方法: note <チャット名またはMID> <本文> [--E]');
+  return {
+    nameOrMid: parsed.args[0],
+    text: parsed.args[1],
+    easterEgg: parsed.easterEgg,
+  };
+}
 
 export async function fetchChats(client) {
   if (typeof client.fetchJoinedSquareChats === 'function') {
@@ -69,7 +152,12 @@ export async function members(client, nameOrMid, { limit = 200 } = {}) {
 
 export function logs(chatMid, limit = 50) { return db.query(chatMid, limit); }
 
-export async function sendScheduled(client, nameOrMid, text, { count = 1, interval = 300, concurrency = 4 } = {}) {
+export async function sendScheduled(client, nameOrMid, text, {
+  count = 1,
+  interval = 300,
+  concurrency = 4,
+  easterEgg = false,
+} = {}) {
   count = Number(count); interval = Number(interval); concurrency = Number(concurrency);
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new Error('count は 1〜100 の整数');
   if (!Number.isFinite(interval) || interval < 0 || interval > 600_000) throw new Error('interval は 0〜600000ms');
@@ -85,7 +173,11 @@ export async function sendScheduled(client, nameOrMid, text, { count = 1, interv
   const startedAt = Date.now();
   const attempt = async (idx) => {
     if (aborted) return;
-    try { await r.chat.sendMessage(text); sent++; consecutive = 0; }
+    try {
+      await r.chat.sendMessage(prepareOutgoingText(text, { easterEgg }));
+      sent++;
+      consecutive = 0;
+    }
     catch (e) {
       failed++; consecutive++;
       ui.err(`send#${idx}: ${msg(e)}`);
@@ -109,6 +201,33 @@ export async function sendScheduled(client, nameOrMid, text, { count = 1, interv
   const ms = Date.now() - startedAt;
   ui.ok(`送信完了: 成功 ${sent} / 失敗 ${failed} / ${ms}ms${aborted ? '（中断）' : ''}`);
   return { sent, failed, ms, aborted };
+}
+
+export async function createNote(client, nameOrMid, text, { easterEgg = false } = {}) {
+  if (typeof text !== 'string' || !text.length) throw new Error('本文が空です');
+  const resolved = await resolveChat(client, nameOrMid);
+  const service = squareService(client);
+  assertServiceMethod(service, 'getSquareChat');
+  const squareChatResponse = await service.getSquareChat({ squareChatMid: resolved.mid });
+  const squareMid = midStr(squareChatResponse?.squareChat?.squareMid);
+  if (!squareMid) throw new Error('SquareChatからOpenChatのSquare MIDを取得できませんでした');
+
+  const base = client.base ?? client;
+  if (typeof base.timeline?.createPost !== 'function') {
+    throw new Error('LINEJS Timeline.createPost が見つかりません');
+  }
+  const result = await base.timeline.createPost({
+    homeId: squareMid,
+    text: prepareOutgoingText(text, { easterEgg }),
+  });
+  if (!result || typeof result !== 'object') {
+    throw new Error('ノート作成APIから有効な応答を取得できませんでした');
+  }
+  if (typeof result.code === 'number' && result.code !== 0) {
+    throw new Error(`ノート作成に失敗しました [${result.code}]: ${result.message ?? '詳細なし'}`);
+  }
+  ui.ok(`OpenChatノートを作成しました: ${resolved.name}`);
+  return { ok: true, squareMid };
 }
 
 function squareService(client) {
