@@ -80,6 +80,7 @@ test('createNote uses the Square MID and adds the same outgoing security code', 
       return [{ mid: 'chat-mid', name: 'Room' }];
     },
     base: {
+      profile: { mid: 'my-mid' },
       square: {
         async getSquareChat(input) {
           calls.push(['getSquareChat', input]);
@@ -115,6 +116,7 @@ test('createNote surfaces API failures instead of reporting success', async () =
       return [{ mid: 'chat-mid', name: 'Room' }];
     },
     base: {
+      profile: { mid: 'my-mid' },
       square: {
         async getSquareChat() {
           return { squareChat: { squareMid: 'square-mid' } };
@@ -130,6 +132,37 @@ test('createNote surfaces API failures instead of reporting success', async () =
   ui.ok = () => assert.fail('failure must not be reported as success');
 
   await assert.rejects(() => createNote(client, 'Room', 'note body'), /403.*not allowed/);
+});
+
+test('createNote stops before Timeline initialization when the profile MID is unavailable', async () => {
+  let squareLookupCalled = false;
+  let createPostCalled = false;
+  const client = {
+    async fetchJoinedSquareChats() {
+      return [{ mid: 'chat-mid', name: 'Room' }];
+    },
+    base: {
+      square: {
+        async getSquareChat() {
+          squareLookupCalled = true;
+          return { squareChat: { squareMid: 'square-mid' } };
+        },
+      },
+      timeline: {
+        async createPost() {
+          createPostCalled = true;
+          throw new Error('unexpected Timeline call');
+        },
+      },
+    },
+  };
+
+  await assert.rejects(
+    () => createNote(client, 'Room', 'note body'),
+    /プロフィールMIDが未取得/,
+  );
+  assert.equal(squareLookupCalled, false);
+  assert.equal(createPostCalled, false);
 });
 
 test('send and note argument parsers accept --E only as a trailing option', () => {
@@ -200,6 +233,99 @@ test('AI bot ignores unrelated messages and limits passive replies to one per co
   assert.equal(aiCalls, 2);
   assert.equal(sent.length, 1);
   securityCode(sent[0]);
+});
+
+test('active AI bot randomly considers passive replies and applies its shorter cooldown', async () => {
+  let aiCalls = 0;
+  let randomValue = 0.9;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => { aiCalls++; return { relevant: true, reply: '話題に参加します' }; },
+    {
+      activity: 'active',
+      cooldownMs: 30_000,
+      passiveChance: 0.25,
+      random: () => randomValue,
+    },
+  );
+  const message = {
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '雑談',
+    getMentions: () => [],
+    getReplyTarget: () => null,
+    async reply() {},
+  };
+
+  await handler(message);
+  assert.equal(aiCalls, 0);
+  randomValue = 0;
+  await handler(message);
+  await handler(message);
+  assert.equal(aiCalls, 1);
+});
+
+test('quiet AI bot only considers direct mentions or replies', async () => {
+  let aiCalls = 0;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => { aiCalls++; return { relevant: true, reply: '回答' }; },
+    { activity: 'quiet' },
+  );
+  const message = {
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '質問',
+    getMentions: () => [],
+    getReplyTarget: () => null,
+    async reply() {},
+  };
+
+  await handler(message);
+  await handler({ ...message, getMentions: () => [{ mid: 'my-mid' }] });
+  assert.equal(aiCalls, 1);
+});
+
+test('humanlike AI bot replies in short messages without security codes', async () => {
+  const sent = [];
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => ({ relevant: true, reply: 'そうなんだ。\nそれは楽しそう！' }),
+    { humanlike: true },
+  );
+  await handler({
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '質問です',
+    getMentions: () => [{ mid: 'my-mid' }],
+    getReplyTarget: () => null,
+    async reply(text) { sent.push(text); },
+  });
+
+  assert.deepEqual(sent, ['そうなんだ。', 'それは楽しそう！']);
+  assert.ok(sent.every((text) => !text.includes('[SEC:')));
+});
+
+test('humanlike long replies are split into at most five bounded messages', async () => {
+  const sent = [];
+  const reply = Array.from({ length: 10 }, () => `${'説明'.repeat(50)}。`).join('\n');
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => ({ relevant: true, reply }),
+    { humanlike: true, style: 'long' },
+  );
+  await handler({
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: '質問です',
+    getMentions: () => [{ mid: 'my-mid' }],
+    getReplyTarget: () => null,
+    async reply(text) { sent.push(text); },
+  });
+
+  assert.equal(sent.length, 5);
+  assert.ok(sent.every((text) => [...text].length <= 160));
+  assert.ok(sent.every((text) => !text.includes('[SEC:')));
 });
 
 test('AI bot ignores @all and its own messages', async () => {

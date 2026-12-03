@@ -15,8 +15,11 @@ export function startRepl({ auth, oc, supervisor }) {
     const [cmd, ...args] = parts.map((x) => x.replace(/^"|"$/g, ''));
     try {
       if (!cmd) {}
-      else if (cmd === 'exit' || cmd === 'quit') rl.close();
-      else if (cmd === 'help') ui.out('chats | chat <name|mid> | members <name|mid> [limit] | kick <chat> <member name|MID|ALL> | leave-chat <chat> | delete-chat <chat> | leave-square <chat> | delete-square <chat> | send <name|mid> <text> [count] [interval] [concurrency] [--E] | note <name|mid> <text> [--E] | logs <name|mid> [limit] | ai [--H] [--model ID] <指示> | ai --models | aibot [--model ID] [chat] | aibot-stop | flow <file.lflow> [--model ID] | flow-stop | listen | listen-stop | probe <square|chat|message> | purge [chat|mid]');
+      else if (cmd === 'exit' || cmd === 'quit') {
+        rl.close();
+        return;
+      }
+      else if (cmd === 'help') ui.out('chats | chat <name|mid> | members <name|mid> [limit] | kick <chat> <member name|MID|ALL> | leave-chat <chat> | delete-chat <chat> | leave-square <chat> | delete-square <chat> | send <name|mid> <text> [count] [interval] [concurrency] [--E] | note <name|mid> <text> [--E] | logs <name|mid> [limit] | ai [--H] [--model ID] <指示> | ai --models | aibot [--model ID] [--T|--Q] [--S|--L] [--P] [chat] | aibot-stop | flow <file.lflow> [--model ID] | flow-stop | listen | listen-stop | probe <square|chat|message> | purge [chat|mid]');
       else if (cmd === 'chats') ui.out((await oc.listChats(auth.client)).map((x) => `${x.name}  ${x.mid}`).join('\n'));
       else if (cmd === 'chat') ui.ok(`${(await oc.getChat(auth.client, args[0])).name}`);
       else if (cmd === 'members') ui.out((await oc.members(auth.client, args[0], { limit: +(args[1] ?? 200) })).map((m) => `${m.name}  ${m.mid}`).join('\n'));
@@ -57,7 +60,7 @@ export function startRepl({ auth, oc, supervisor }) {
         flowSupervisor?.stop();
         flowSupervisor = null;
         botSupervisor?.stop();
-        botSupervisor = await startAIChatbot(auth.client, parsed.nameOrMid, { model: parsed.model });
+        botSupervisor = await startAIChatbot(auth.client, parsed.nameOrMid, parsed);
       }
       else if (cmd === 'aibot-stop') {
         botSupervisor?.stop();

@@ -73,7 +73,7 @@ async function run(cmd, args) {
   }
   if (cmd === 'aibot') {
     const parsed = parseAIBotArgs(args);
-    supervisor = await startAIChatbot(client, parsed.nameOrMid, { model: parsed.model });
+    supervisor = await startAIChatbot(client, parsed.nameOrMid, parsed);
     if (supervisor) await new Promise(() => {});
     return;
   }

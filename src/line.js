@@ -110,7 +110,59 @@ export function createChatSupervisor(chat, { onMessage, label, storeMessages = t
   };
 }
 
-export function makeBotHandler(client, callAI, { cooldownMs = 180_000, allowChats = null } = {}) {
+function splitHumanReply(text, { maxMessages, maxMessageLength }) {
+  const segmenter = new Intl.Segmenter('ja', { granularity: 'sentence' });
+  const messages = [];
+  let current = '';
+  let currentLength = 0;
+  for (const line of text.split(/\n+/)) {
+    const sentences = [...segmenter.segment(line)]
+      .map(({ segment }) => segment.trim())
+      .filter(Boolean);
+    for (const sentence of sentences) {
+      const graphemes = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(sentence)]
+        .map(({ segment }) => segment);
+      for (let index = 0; index < graphemes.length; index += maxMessageLength) {
+        const partGraphemes = graphemes.slice(index, index + maxMessageLength);
+        const part = partGraphemes.join('');
+        if (current && currentLength + partGraphemes.length > maxMessageLength) {
+          messages.push(current);
+          current = '';
+          currentLength = 0;
+        }
+        current += part;
+        currentLength += partGraphemes.length;
+        if (currentLength >= maxMessageLength) {
+          messages.push(current);
+          current = '';
+          currentLength = 0;
+        }
+      }
+      if (current) {
+        messages.push(current);
+        current = '';
+        currentLength = 0;
+      }
+    }
+  }
+  if (current) messages.push(current);
+  if (messages.length <= maxMessages) return messages;
+  const graphemes = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text)]
+    .map(({ segment }) => segment);
+  return Array.from({ length: maxMessages }, (_, index) =>
+    graphemes.slice(index * maxMessageLength, (index + 1) * maxMessageLength).join(''))
+    .filter(Boolean);
+}
+
+export function makeBotHandler(client, callAI, {
+  cooldownMs = 180_000,
+  allowChats = null,
+  activity = 'normal',
+  style = 'default',
+  humanlike = false,
+  passiveChance = 0.25,
+  random = Math.random,
+} = {}) {
   const pending = new Set();
   let lastPassiveReply = 0;
   return async (m) => {
@@ -124,23 +176,37 @@ export function makeBotHandler(client, callAI, { cooldownMs = 180_000, allowChat
     const isReply = !!readValue(m, 'getReplyTarget');
     const triggered = mentioned || isReply;
     if (!chat || pending.has(chat)) return;
-    if (!triggered && Date.now() - lastPassiveReply < cooldownMs) return;
+    if (!triggered) {
+      if (activity === 'quiet' || Date.now() - lastPassiveReply < cooldownMs) return;
+      if (activity === 'active' && random() >= passiveChance) return;
+      if (activity === 'active') lastPassiveReply = Date.now();
+    }
     pending.add(chat);
     const text = readValue(m, 'text') ?? '';
     try {
-      const decision = await callAI(String(text), { triggered, chat });
+      const decision = await callAI(String(text), { triggered, chat, activity, style, humanlike });
       const replyText = typeof decision === 'string'
         ? decision
         : decision?.relevant === true ? decision.reply : '';
-      const boundedReply = String(replyText).split('\n').slice(0, 3).join('\n').trim();
+      const maxLines = style === 'long' ? 10 : humanlike ? 5 : style === 'short' ? 2 : 3;
+      const boundedReply = String(replyText).split('\n').slice(0, maxLines).join('\n').trim();
       if (!boundedReply) return;
       if (typeof m.reply !== 'function') throw new Error('message.reply が見つかりません');
-      const shortReply = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(boundedReply)]
+      const maxGraphemes = style === 'long' ? 800 : style === 'short' ? 80 : 160;
+      const limitedReply = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(boundedReply)]
         .map(({ segment }) => segment)
-        .slice(0, 160)
+        .slice(0, humanlike ? maxGraphemes * (style === 'long' ? 5 : 3) : maxGraphemes)
         .join('');
-      await m.reply(prepareOutgoingText(shortReply));
-      if (!triggered) lastPassiveReply = Date.now();
+      if (humanlike) {
+        const messages = splitHumanReply(limitedReply, {
+          maxMessages: style === 'long' ? 5 : 3,
+          maxMessageLength: style === 'short' ? 80 : 160,
+        });
+        for (const message of messages) await m.reply(message);
+      } else {
+        await m.reply(prepareOutgoingText(limitedReply));
+      }
+      if (!triggered && activity !== 'active') lastPassiveReply = Date.now();
     } finally {
       pending.delete(chat);
     }

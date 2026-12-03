@@ -4,9 +4,35 @@ import { getChat, listChats, logs, resolveChat, prepareOutgoingText } from './oc
 import { createChatSupervisor, createListenSupervisor, makeBotHandler } from './line.js';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-export const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
+export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const MAX_AGENT_TOOL_CALLS = 6;
+const GROQ_STRICT_JSON_MODELS = new Set([
+  'openai/gpt-oss-20b',
+  'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b',
+  'meta-models/muse-spark-open',
+]);
+
+function botResponseFormat(model) {
+  if (!GROQ_STRICT_JSON_MODELS.has(model)) return { type: 'json_object' };
+  return {
+    type: 'json_schema',
+    json_schema: {
+      name: 'aibot_relevance',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          relevant: { type: 'boolean' },
+          reply: { type: 'string' },
+        },
+        required: ['relevant', 'reply'],
+        additionalProperties: false,
+      },
+    },
+  };
+}
 
 export function validateGroqModel(model = DEFAULT_GROQ_MODEL) {
   if (typeof model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(model)) {
@@ -376,39 +402,61 @@ export async function runCommandAgent(client, request, {
   throw new Error(`AIエージェントの実行上限（${MAX_AGENT_TOOL_CALLS}ツール）に達しました`);
 }
 
-function shortReply(text) {
+function shortReply(text, { style = 'default', humanlike = false } = {}) {
+  const maxGraphemes = style === 'long'
+    ? humanlike ? 800 : 700
+    : humanlike ? style === 'short' ? 240 : 480 : style === 'short' ? 80 : 160;
+  const maxLines = style === 'long' ? 10 : humanlike ? 5 : style === 'short' ? 2 : 3;
   return [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text)]
     .map(({ segment }) => segment)
-    .slice(0, 160)
+    .slice(0, maxGraphemes)
     .join('')
     .split('\n')
-    .slice(0, 3)
+    .slice(0, maxLines)
     .join('\n')
     .trim();
 }
 
 export async function classifyBotMessage(text, {
   triggered = false,
+  activity = 'normal',
+  style = 'default',
+  humanlike = false,
   callGroq = groqChat,
   model = DEFAULT_GROQ_MODEL,
 } = {}) {
+  const instructions = [
+    'LINE OpenChatで動作する、控えめな日本語AIアシスタントです。',
+    activity === 'quiet'
+      ? '自分宛てのメンションや返信であっても、アカウント所有者が確実に答えるべき内容でなければ応答しないでください。'
+      : activity === 'active'
+        ? '自発的に返信する機会では、話題に自然に参加できるときだけ短く反応してください。無理に会話へ割り込まず、所有者に無関係な話題にも時々自然な相づちやツッコミをして構いません。'
+        : 'メッセージがアカウント所有者に関係する話題（本人への質問・依頼、本人が答えるべき会話）である場合だけ応答してください。',
+    '明示的なメンションまたは返信は応答候補ですが、無関係・意味のない内容なら応答しないでください。',
+    style === 'short'
+      ? '短くシンプルに、自然な会話として一言か短い一文で答えてください。'
+      : style === 'long'
+        ? '必要な背景や手順を含めて、正確で詳しい説明をしてください。不確かなことは推測せず、不明だと伝えてください。'
+        : '応答は簡潔に数行以内で、個人情報の開示、約束、管理操作をしないでください。',
+    humanlike
+      ? '堅苦しくない自然な口調で、短い文を必要に応じて改行で分けてください。人間だと偽ったり、実体験があると装ったりしないでください。'
+      : '',
+    '出力はJSONのみ。形式は {"relevant": boolean, "reply": string}。応答しない場合replyは空文字にします。',
+  ].filter(Boolean);
   const message = await callGroq([
     {
       role: 'system',
-      content: [
-        'LINE OpenChatで動作する、控えめな日本語AIアシスタントです。',
-        'メッセージがアカウント所有者に関係する話題（本人への質問・依頼、本人が答えるべき会話）である場合だけ応答してください。',
-        '明示的なメンションまたは返信は応答候補ですが、無関係・意味のない内容なら応答しないでください。',
-        'それ以外の雑談には、所有者が会話に参加していると明白な場合だけ応答します。',
-        '応答は簡潔に数行以内で、個人情報の開示、約束、管理操作をしないでください。',
-        '出力はJSONのみ。形式は {"relevant": boolean, "reply": string}。応答しない場合replyは空文字にします。',
-      ].join('\n'),
+      content: instructions.join('\n'),
     },
     {
       role: 'user',
       content: JSON.stringify({ triggered, message: String(text) }),
     },
-  ], { responseFormat: { type: 'json_object' }, maxTokens: 180, model });
+  ], {
+    responseFormat: botResponseFormat(model),
+    maxTokens: style === 'long' ? 700 : 180,
+    model,
+  });
 
   let decision;
   try {
@@ -421,16 +469,22 @@ export async function classifyBotMessage(text, {
   }
   return {
     relevant: decision.relevant,
-    reply: decision.relevant ? shortReply(decision.reply) : '',
+    reply: decision.relevant ? shortReply(decision.reply, { style, humanlike }) : '',
   };
 }
 
-export async function startAIChatbot(client, nameOrMid, { model = DEFAULT_GROQ_MODEL } = {}) {
+export async function startAIChatbot(client, nameOrMid, {
+  model = DEFAULT_GROQ_MODEL,
+  activity = 'normal',
+  style = 'default',
+  humanlike = false,
+} = {}) {
   if (!cfg.getKey('groq')) throw new Error('Groq APIキーが未設定です。linecli groq-key で設定してください');
   model = validateGroqModel(model);
 
   let allowedChats;
   let supervisor;
+  let selectedChat;
   if (nameOrMid === undefined || nameOrMid === null || nameOrMid === '') {
     const chats = await listChats(client);
     if (!chats.length) throw new Error('参加中のチャットがありません');
@@ -442,19 +496,31 @@ export async function startAIChatbot(client, nameOrMid, { model = DEFAULT_GROQ_M
     }
     allowedChats = chats.map(({ mid }) => mid);
   } else {
-    const chat = await getChat(client, requiredString(nameOrMid, 'チャット名またはMID'));
-    allowedChats = [chat.mid];
-    supervisor = createChatSupervisor(chat.chat, {
-      label: chat.name,
-      storeMessages: false,
-      onMessage: makeBotHandler(client, (text, options) => classifyBotMessage(text, { ...options, model }), { allowChats: allowedChats }),
-    });
+    selectedChat = await getChat(client, requiredString(nameOrMid, 'チャット名またはMID'));
+    allowedChats = [selectedChat.mid];
   }
 
-  if (!supervisor) {
+  const handler = makeBotHandler(
+    client,
+    (text, options) => classifyBotMessage(text, { ...options, model, activity, style, humanlike }),
+    {
+      allowChats: allowedChats,
+      activity,
+      style,
+      humanlike,
+      cooldownMs: activity === 'active' ? 30_000 : 180_000,
+    },
+  );
+  if (selectedChat) {
+    supervisor = createChatSupervisor(selectedChat.chat, {
+      label: selectedChat.name,
+      storeMessages: false,
+      onMessage: handler,
+    });
+  } else {
     supervisor = createListenSupervisor(client, {
       storeMessages: false,
-      onMessage: makeBotHandler(client, (text, options) => classifyBotMessage(text, { ...options, model }), { allowChats: allowedChats }),
+      onMessage: handler,
     });
   }
   supervisor.start();
@@ -492,17 +558,34 @@ export function parseAICommandArgs(args) {
 
 export function parseAIBotArgs(args) {
   let model = DEFAULT_GROQ_MODEL;
+  let activity = 'normal';
+  let style = 'default';
+  let humanlike = false;
+  let activeMode;
+  let styleMode;
   const chat = [];
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--model') {
       if (!args[index + 1]) throw new Error('--model の後にGroqモデルIDを指定してください');
       model = validateGroqModel(args[++index]);
+    } else if (args[index] === '--T' || args[index] === '--Q') {
+      const selected = args[index] === '--T' ? 'active' : 'quiet';
+      if (activeMode && activeMode !== selected) throw new Error('--T と --Q は同時に指定できません');
+      activeMode = selected;
+      activity = selected;
+    } else if (args[index] === '--S' || args[index] === '--L') {
+      const selected = args[index] === '--S' ? 'short' : 'long';
+      if (styleMode && styleMode !== selected) throw new Error('--S と --L は同時に指定できません');
+      styleMode = selected;
+      style = selected;
+    } else if (args[index] === '--P') {
+      humanlike = true;
     } else {
       chat.push(args[index]);
     }
   }
   if (chat.some((value) => value.startsWith('--'))) throw new Error('不明なaibotオプションです');
-  return { model, nameOrMid: chat.join(' ') || undefined };
+  return { model, nameOrMid: chat.join(' ') || undefined, activity, style, humanlike };
 }
 
 export async function runAICommand(client, args) {

@@ -255,8 +255,62 @@ test('AI bot classifier forwards the selected Groq model', async () => {
     model: 'openai/gpt-oss-20b',
     callGroq: async (_messages, options) => {
       assert.equal(options.model, 'openai/gpt-oss-20b');
+      assert.deepEqual(options.responseFormat, {
+        type: 'json_schema',
+        json_schema: {
+          name: 'aibot_relevance',
+          strict: true,
+          schema: {
+            type: 'object',
+            properties: {
+              relevant: { type: 'boolean' },
+              reply: { type: 'string' },
+            },
+            required: ['relevant', 'reply'],
+            additionalProperties: false,
+          },
+        },
+      });
       return { content: JSON.stringify({ relevant: true, reply: '短い回答です。' }) };
     },
   });
   assert.deepEqual(decision, { relevant: true, reply: '短い回答です。' });
+});
+
+test('AI bot classifier retains JSON object mode for models without strict schema support', async () => {
+  await classifyBotMessage('質問', {
+    model: 'llama-3.3-70b-versatile',
+    callGroq: async (_messages, options) => {
+      assert.deepEqual(options.responseFormat, { type: 'json_object' });
+      return { content: JSON.stringify({ relevant: false, reply: '' }) };
+    },
+  });
+});
+
+test('AI bot classifier applies active, short, and long response instructions and limits', async () => {
+  const short = await classifyBotMessage('雑談', {
+    activity: 'active',
+    style: 'short',
+    callGroq: async (messages, options) => {
+      assert.match(messages[0].content, /時々自然な相づちやツッコミ/);
+      assert.match(messages[0].content, /短くシンプル/);
+      assert.equal(options.maxTokens, 180);
+      return { content: JSON.stringify({ relevant: true, reply: '短'.repeat(200) }) };
+    },
+  });
+  assert.equal([...short.reply].length, 80);
+
+  const long = await classifyBotMessage('質問', {
+    activity: 'quiet',
+    style: 'long',
+    humanlike: true,
+    callGroq: async (messages, options) => {
+      assert.match(messages[0].content, /確実に答えるべき/);
+      assert.match(messages[0].content, /正確で詳しい説明/);
+      assert.match(messages[0].content, /改行で分けてください/);
+      assert.equal(options.maxTokens, 700);
+      return { content: JSON.stringify({ relevant: true, reply: '詳'.repeat(1000) }) };
+    },
+  });
+  assert.equal([...long.reply].length, 800);
 });

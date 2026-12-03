@@ -47,7 +47,26 @@ test('AI command flags separate normal agent, authoring mode, and model selectio
   assert.deepEqual(parseAIBotArgs(['--model', 'llama-3.3-70b-versatile', 'Room']), {
     model: 'llama-3.3-70b-versatile',
     nameOrMid: 'Room',
+    activity: 'normal',
+    style: 'default',
+    humanlike: false,
   });
+  assert.deepEqual(parseAIBotArgs(['Room', '--T', '--P', '--L']), {
+    model: 'openai/gpt-oss-20b',
+    nameOrMid: 'Room',
+    activity: 'active',
+    style: 'long',
+    humanlike: true,
+  });
+  assert.deepEqual(parseAIBotArgs(['--Q', '--S', 'Room']), {
+    model: 'openai/gpt-oss-20b',
+    nameOrMid: 'Room',
+    activity: 'quiet',
+    style: 'short',
+    humanlike: false,
+  });
+  assert.throws(() => parseAIBotArgs(['Room', '--T', '--Q']), /同時に指定できません/);
+  assert.throws(() => parseAIBotArgs(['Room', '--S', '--L']), /同時に指定できません/);
   assert.throws(() => validateGroqModel('model; rm -rf /'), /形式が不正/);
   assert.throws(() => parseAICommandArgs(['--unknown', 'request']), /不明なaiオプション/);
 });

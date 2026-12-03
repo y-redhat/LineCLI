@@ -205,6 +205,10 @@ export async function sendScheduled(client, nameOrMid, text, {
 
 export async function createNote(client, nameOrMid, text, { easterEgg = false } = {}) {
   if (typeof text !== 'string' || !text.length) throw new Error('本文が空です');
+  const base = client.base ?? client;
+  if (!base.profile?.mid) {
+    throw new Error('LINEJSプロフィールMIDが未取得のためノートを作成できません。getProfileの確認が成功してから再試行してください');
+  }
   const resolved = await resolveChat(client, nameOrMid);
   const service = squareService(client);
   assertServiceMethod(service, 'getSquareChat');
@@ -212,7 +216,6 @@ export async function createNote(client, nameOrMid, text, { easterEgg = false } 
   const squareMid = midStr(squareChatResponse?.squareChat?.squareMid);
   if (!squareMid) throw new Error('SquareChatからOpenChatのSquare MIDを取得できませんでした');
 
-  const base = client.base ?? client;
   if (typeof base.timeline?.createPost !== 'function') {
     throw new Error('LINEJS Timeline.createPost が見つかりません');
   }
