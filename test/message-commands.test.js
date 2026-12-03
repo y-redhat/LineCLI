@@ -352,6 +352,21 @@ test('AI bot ignores @all and its own messages', async () => {
   assert.equal(decisions[0].triggered, false);
 });
 
+test('AI bot ignores non-text messages before reading mentions', async () => {
+  let aiCalls = 0;
+  const handler = makeBotHandler(
+    { base: { profile: { mid: 'my-mid' } } },
+    async () => { aiCalls++; return { relevant: true, reply: '回答' }; },
+  );
+  await handler({
+    isMyMessage: false,
+    to: { id: 'chat-mid' },
+    text: undefined,
+    getMentions() { throw new TypeError('Message has no text.'); },
+  });
+  assert.equal(aiCalls, 0);
+});
+
 test('AI bot applies the passive cooldown across chats', async () => {
   let aiCalls = 0;
   const handler = makeBotHandler(

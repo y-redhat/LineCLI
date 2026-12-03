@@ -294,6 +294,7 @@ linecli listen
 - **`linecli: command not found`:** `bash setup.sh` をもう一度実行し、Termuxを再起動するか `export PATH="$PREFIX/bin:$PATH"` を実行してください。
 - **依存関係のエラー:** プロジェクトのディレクトリで `npm install` を実行してください。
 - **ログイン復元エラー:** 保存トークンが失効している可能性があります。表示された案内に従って再ログインしてください。
+- **AIボットのGroq API 400（JSON検証）:** 最新版へ更新し、`ai --models` で利用可能なモデルを確認してください。`openai/gpt-oss-20b` と `openai/gpt-oss-120b` はGroqのstrict JSON Schema対応モデルです。エラーに `failed_generation` が表示された場合、生成内容の先頭160文字が含まれることがあります。会話由来の内容を含む可能性があるため、共有前に確認してください。
 - **別のログイン方法を選びたい:** 保存済み認証情報で自動ログインされる場合は、アプリの設定データを確認したうえで、必要なら`~/.line-cli/linejs-storage.json`を削除して再起動してください。削除すると保存済みセッションも消えます。
 
 ## 更新
@@ -327,8 +328,16 @@ bash setup.sh
 - REPL終了時に閉じたreadlineへ再度promptする問題を修正しました。
 - 起動画面のASCIIロゴを更新しました。
 
+### v3.1.0 の変更点
+
+- GroqのGPT-OSSモデル向けに `max_completion_tokens` と低推論量を指定し、120Bモデルのstrict JSON Schemaリクエストを回帰テストしました。
+- GroqのJSON検証エラーで `failed_generation` が返る場合、原因確認用に先頭160文字を表示します。
+- AIボットがテキストを持たないLINEメッセージを判定前にスキップし、`getMentions()` の「Message has no text」例外を防ぎます。
+- 起動画面のASCIIロゴに表示するバージョンを3.1.0へ更新しました。
+
 | バージョン | ソース |
 |---|---|
+| v3.1.0 | [GitHub v3.1.0](https://github.com/y-redhat/LineCLI/tree/v3.1.0) |
 | v3.0.0 | [GitHub v3.0.0](https://github.com/y-redhat/LineCLI/tree/v3.0.0) |
 | v2.0.1 | [GitHub v2.0.1](https://github.com/y-redhat/LineCLI/tree/v2.0.1) |
 | v2.0.0 | [GitHub v2.0.0](https://github.com/y-redhat/LineCLI/tree/v2.0.0) |

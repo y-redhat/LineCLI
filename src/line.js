@@ -169,6 +169,8 @@ export function makeBotHandler(client, callAI, {
     if (await readValue(m, 'isMyMessage')) return;
     const chat = midStr(readValue(m, 'to'));
     if (allowChats && !allowChats.includes(chat)) return;
+    const text = readValue(m, 'text');
+    if (typeof text !== 'string' || !text.trim()) return;
     const mentions = readValue(m, 'getMentions') ?? [];
     const myMid = midStr(readValue(client.base?.profile ?? client.profile, 'mid'));
     const mentioned = !!myMid && mentions.some((target) =>
@@ -182,9 +184,8 @@ export function makeBotHandler(client, callAI, {
       if (activity === 'active') lastPassiveReply = Date.now();
     }
     pending.add(chat);
-    const text = readValue(m, 'text') ?? '';
     try {
-      const decision = await callAI(String(text), { triggered, chat, activity, style, humanlike });
+      const decision = await callAI(text, { triggered, chat, activity, style, humanlike });
       const replyText = typeof decision === 'string'
         ? decision
         : decision?.relevant === true ? decision.reply : '';

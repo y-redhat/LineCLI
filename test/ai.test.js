@@ -8,6 +8,7 @@ test('groqChat sends the configured model and tools to Groq with the API key', a
   const message = await groqChat([{ role: 'user', content: 'hello' }], {
     apiKey: 'test-key',
     model: 'openai/gpt-oss-20b',
+    reasoningEffort: 'low',
     tools: [{ type: 'function', function: { name: 'test' } }],
     fetchImpl: async (url, options) => {
       request = { url, options };
@@ -22,6 +23,9 @@ test('groqChat sends the configured model and tools to Groq with the API key', a
   assert.equal(request.options.headers.authorization, 'Bearer test-key');
   const body = JSON.parse(request.options.body);
   assert.equal(body.model, 'openai/gpt-oss-20b');
+  assert.equal(body.max_completion_tokens, 512);
+  assert.equal(Object.hasOwn(body, 'max_tokens'), false);
+  assert.equal(body.reasoning_effort, 'low');
   assert.deepEqual(body.tools, [{ type: 'function', function: { name: 'test' } }]);
   assert.equal(message.content, 'ok');
 });
@@ -35,6 +39,24 @@ test('Groq API errors are surfaced without a success-shaped response', async () 
       async json() { return { error: { message: 'invalid key' } }; },
     }),
   }), /Groq APIエラー \[401\]: invalid key/);
+});
+
+test('Groq API errors include a bounded failed-generation preview', async () => {
+  const generated = 'x'.repeat(200);
+  await assert.rejects(() => groqChat([], {
+    apiKey: 'test-key',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      async json() {
+        return { error: { message: 'Failed to validate JSON', failed_generation: generated } };
+      },
+    }),
+  }), (error) => {
+    assert.match(error.message, /failed_generation: "x{160}"…/);
+    assert.equal(error.message.includes('x'.repeat(161)), false);
+    return true;
+  });
 });
 
 test('Groq requests propagate a caller abort signal while keeping the timeout', async () => {
@@ -255,6 +277,11 @@ test('AI bot classifier forwards the selected Groq model', async () => {
     model: 'openai/gpt-oss-20b',
     callGroq: async (_messages, options) => {
       assert.equal(options.model, 'openai/gpt-oss-20b');
+      assert.equal(options.reasoningEffort, 'low');
+      assert.equal(options.maxTokens, 512);
+      assert.match(_messages[0].content, /有効なJSONオブジェクトのみ/);
+      assert.match(_messages[0].content, /\{"relevant": true, "reply": "\.\.\."\}/);
+      assert.doesNotMatch(_messages[0].content, /\{"relevant": boolean/);
       assert.deepEqual(options.responseFormat, {
         type: 'json_schema',
         json_schema: {
@@ -277,11 +304,53 @@ test('AI bot classifier forwards the selected Groq model', async () => {
   assert.deepEqual(decision, { relevant: true, reply: '短い回答です。' });
 });
 
+test('GPT-OSS 120B bot uses Groq documented strict JSON request fields', async () => {
+  let requestBody;
+  const decision = await classifyBotMessage('動作確認用の短いテスト', {
+    model: 'openai/gpt-oss-120b',
+    callGroq: (messages, options) => groqChat(messages, {
+      ...options,
+      apiKey: 'test-key',
+      fetchImpl: async (_url, request) => {
+        requestBody = JSON.parse(request.body);
+        return {
+          ok: true,
+          async json() {
+            return { choices: [{ message: { content: '{"relevant":false,"reply":""}' } }] };
+          },
+        };
+      },
+    }),
+  });
+
+  assert.deepEqual(decision, { relevant: false, reply: '' });
+  assert.equal(requestBody.model, 'openai/gpt-oss-120b');
+  assert.equal(requestBody.max_completion_tokens, 512);
+  assert.equal(requestBody.reasoning_effort, 'low');
+  assert.deepEqual(requestBody.response_format, {
+    type: 'json_schema',
+    json_schema: {
+      name: 'aibot_relevance',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          relevant: { type: 'boolean' },
+          reply: { type: 'string' },
+        },
+        required: ['relevant', 'reply'],
+        additionalProperties: false,
+      },
+    },
+  });
+});
+
 test('AI bot classifier retains JSON object mode for models without strict schema support', async () => {
   await classifyBotMessage('質問', {
     model: 'llama-3.3-70b-versatile',
     callGroq: async (_messages, options) => {
       assert.deepEqual(options.responseFormat, { type: 'json_object' });
+      assert.equal(options.reasoningEffort, undefined);
       return { content: JSON.stringify({ relevant: false, reply: '' }) };
     },
   });
@@ -294,7 +363,8 @@ test('AI bot classifier applies active, short, and long response instructions an
     callGroq: async (messages, options) => {
       assert.match(messages[0].content, /時々自然な相づちやツッコミ/);
       assert.match(messages[0].content, /短くシンプル/);
-      assert.equal(options.maxTokens, 180);
+      assert.equal(options.maxTokens, 512);
+      assert.equal(options.reasoningEffort, 'low');
       return { content: JSON.stringify({ relevant: true, reply: '短'.repeat(200) }) };
     },
   });
@@ -308,7 +378,8 @@ test('AI bot classifier applies active, short, and long response instructions an
       assert.match(messages[0].content, /確実に答えるべき/);
       assert.match(messages[0].content, /正確で詳しい説明/);
       assert.match(messages[0].content, /改行で分けてください/);
-      assert.equal(options.maxTokens, 700);
+      assert.equal(options.maxTokens, 1024);
+      assert.equal(options.reasoningEffort, 'low');
       return { content: JSON.stringify({ relevant: true, reply: '詳'.repeat(1000) }) };
     },
   });

@@ -134,6 +134,7 @@ export async function groqChat(messages, {
   toolChoice,
   responseFormat,
   maxTokens = 512,
+  reasoningEffort = null,
   signal,
 } = {}) {
   if (typeof apiKey !== 'string' || !apiKey.trim()) {
@@ -143,6 +144,9 @@ export async function groqChat(messages, {
   if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8192) {
     throw new Error('maxTokensは1〜8192の整数で指定してください');
   }
+  if (reasoningEffort !== null && !['none', 'default', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(reasoningEffort)) {
+    throw new Error('reasoningEffortの値が不正です');
+  }
   if (signal && (typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function')) {
     throw new Error('signalにはAbortSignalを指定してください');
   }
@@ -151,8 +155,9 @@ export async function groqChat(messages, {
     model: validateGroqModel(model),
     messages,
     temperature: 0.2,
-    max_tokens: maxTokens,
+    max_completion_tokens: maxTokens,
   };
+  if (reasoningEffort) body.reasoning_effort = reasoningEffort;
   if (tools) {
     body.tools = tools;
     body.tool_choice = toolChoice ?? 'auto';
@@ -178,7 +183,11 @@ export async function groqChat(messages, {
     throw new Error(`Groq APIの応答をJSONとして読めませんでした: ${error.message}`);
   }
   if (!response.ok) {
-    throw new Error(`Groq APIエラー [${response.status}]: ${payload?.error?.message ?? '詳細なし'}`);
+    const failedGeneration = payload?.error?.failed_generation;
+    const failurePreview = typeof failedGeneration === 'string' && failedGeneration.trim()
+      ? ` (failed_generation: ${JSON.stringify(failedGeneration.slice(0, 160))}${failedGeneration.length > 160 ? '…' : ''})`
+      : '';
+    throw new Error(`Groq APIエラー [${response.status}]: ${payload?.error?.message ?? '詳細なし'}${failurePreview}`);
   }
   const message = payload?.choices?.[0]?.message;
   if (!message || typeof message !== 'object') throw new Error('Groq APIから有効な応答がありません');
@@ -441,7 +450,7 @@ export async function classifyBotMessage(text, {
     humanlike
       ? '堅苦しくない自然な口調で、短い文を必要に応じて改行で分けてください。人間だと偽ったり、実体験があると装ったりしないでください。'
       : '',
-    '出力はJSONのみ。形式は {"relevant": boolean, "reply": string}。応答しない場合replyは空文字にします。',
+    '出力は有効なJSONオブジェクトのみです。形式の例: {"relevant": true, "reply": "..."}。relevantにはtrueかfalse、replyには文字列を入れます。応答しない場合は {"relevant": false, "reply": ""} とします。',
   ].filter(Boolean);
   const message = await callGroq([
     {
@@ -454,8 +463,11 @@ export async function classifyBotMessage(text, {
     },
   ], {
     responseFormat: botResponseFormat(model),
-    maxTokens: style === 'long' ? 700 : 180,
+    maxTokens: style === 'long' ? 1024 : 512,
     model,
+    reasoningEffort: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'].includes(model)
+      ? 'low'
+      : undefined,
   });
 
   let decision;
