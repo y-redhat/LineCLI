@@ -397,4 +397,4 @@ npm test
 
 ## 制作者/謝辞
 
-LineCLI は 個人で開発しています。LINEJS を開発・保守している Evex チームとコントリビューターの皆さまに感謝します。
+LineCLI は [y-redhat](https://github.com/y-redhat) が個人で開発しています。LINEJS を開発・保守している Evex チームとコントリビューターの皆さまに感謝します。

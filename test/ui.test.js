@@ -15,3 +15,17 @@ test('ASCII startup banner uses the package version', () => {
 
   assert.ok(output.some((line) => line.includes(`LINECLI  v${packageJson.version}`)));
 });
+
+test('ASCII startup banner identifies the repository owner', () => {
+  const output = [];
+  const originalOut = ui.out;
+  ui.out = (text) => output.push(text);
+  try {
+    ascii();
+  } finally {
+    ui.out = originalOut;
+  }
+
+  assert.ok(output.some((line) => line.includes('made by y-redhat')));
+  assert.ok(output.every((line) => !line.toLowerCase().includes('cobalt')));
+});

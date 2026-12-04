@@ -230,6 +230,6 @@ AI ツールを使わないスクリプトは `ai("指示")` のように書け�
 
 ## 制作者・謝辞・ライセンス
 
-LineCLI は Cobalt が個人で開発しています。LINEJS を開発・保守している Evex チームとコントリビューターの皆さまに感謝します。
+LineCLI は [y-redhat](https://github.com/y-redhat) が個人で開発しています。LINEJS を開発・保守している Evex チームとコントリビューターの皆さまに感謝します。
 
 LineCLI は MIT License のもとで公開しています。LINEJS は別プロジェクトであり、そのライセンスと利用条件に従ってください。
