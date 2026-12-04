@@ -31,6 +31,17 @@ bash setup.sh
 
 `setup.sh` は Node.js のバージョンを確認し、npm 依存関係をインストールして `linecli` コマンドを `$PREFIX/bin` に登録します。対応する Node.js が無い場合はセットアップがエラーで終了します。
 
+Git を使わずに GitHub で公開中の `main` ブランチのソースアーカイブを取得する場合は、次のようにダウンロードして展開します:
+
+```bash
+curl -fL -o LineCLI-main.tar.gz https://github.com/y-redhat/LineCLI/archive/refs/heads/main.tar.gz
+tar -xzf LineCLI-main.tar.gz
+cd LineCLI-main
+bash setup.sh
+```
+
+このアーカイブにはソースコードが含まれます。実行には対応する Node.js、ネットワーク接続、および `setup.sh` による依存関係のインストールが必要です。タグ付きの過去版を取得する場合は「バージョン履歴と過去版」を参照してください。
+
 ## 初回ログインと起動
 
 ```bash
@@ -335,8 +346,15 @@ bash setup.sh
 - AIボットがテキストを持たないLINEメッセージを判定前にスキップし、`getMentions()` の「Message has no text」例外を防ぎます。
 - 起動画面のASCIIロゴに表示するバージョンを3.1.0へ更新しました。
 
+### v3.1.1 の変更点
+
+- 通常の `send` と AI の `send_message` から本文の文字数上限を撤廃しました。
+- 起動画面のASCIIロゴに制作者名を表示します。
+- 2,500文字を超える本文の送信を回帰テストで検証します。
+
 | バージョン | ソース |
 |---|---|
+| v3.1.1 | [GitHub v3.1.1](https://github.com/y-redhat/LineCLI/tree/v3.1.1) |
 | v3.1.0 | [GitHub v3.1.0](https://github.com/y-redhat/LineCLI/tree/v3.1.0) |
 | v3.0.0 | [GitHub v3.0.0](https://github.com/y-redhat/LineCLI/tree/v3.0.0) |
 | v2.0.1 | [GitHub v2.0.1](https://github.com/y-redhat/LineCLI/tree/v2.0.1) |
@@ -359,6 +377,15 @@ npm install
 npm test
 ```
 
+## 現在の制限
+
+- Android の Termux を主な実行環境としており、APK や GUI アプリではありません。iOS 用アプリやデスクトップ向けインストーラーも提供していません。
+- LINEJS と LINE 側の API・権限・ログイン仕様に依存します。LINE 側の変更や制限により、ログインや一部の操作が予告なく利用できなくなる場合があります。公式 LINE クライアントではなく、動作やアカウントへの影響は保証されません。
+- 認証セッションと受信ログは端末内に保存されます。端末・共有環境の保護は利用者が行ってください。Groq 機能を利用すると、選択した指示や会話情報が Groq に送信されるため、秘密情報を入力しないでください。
+- AI の判定・生成結果は常に正しいとは限りません。自動応答や自動化を使う場合は対象と送信内容を確認してください。Groq の API キー、ネットワーク接続、モデルの提供状況や利用制限にも依存します。
+- `flow` は専用 DSL の範囲内で動き、JavaScript やシェルを実行できません。ファイルサイズ、ループ、イベント処理、AI 呼び出し、送信数には README 内に記載した上限があります。
+- LINE のサーバー側で権限がない操作や、LINEJS が提供していない機能は実行できません。管理操作は取り消せない場合があるため、実行前に対象を確認してください。
+
 ## 参考
 
 - [LINEJS ドキュメント](https://linejs.evex.land/)
@@ -367,3 +394,7 @@ npm test
 ## ライセンス
 
 このプロジェクトは [MIT License](./LICENSE) のもとで公開しています。
+
+## 制作者/謝辞
+
+LineCLI は 個人で開発しています。LINEJS を開発・保守している Evex チームとコントリビューターの皆さまに感謝します。

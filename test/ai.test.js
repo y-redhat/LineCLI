@@ -200,6 +200,7 @@ test('flow AI includes caller context and enforces the script send budget', asyn
   const sent = [];
   let budgetUsed = 0;
   let calls = 0;
+  const text = 'あ'.repeat(2500);
   const client = {
     async fetchJoinedSquareChats() { return [{ mid: 'room-1', name: 'Room One' }]; },
     async getSquareChat(mid) {
@@ -217,7 +218,7 @@ test('flow AI includes caller context and enforces the script send budget', asyn
           id: 'tool-send',
           function: {
             name: 'send_message',
-            arguments: JSON.stringify({ chat: 'Room One', text: 'hello' }),
+            arguments: JSON.stringify({ chat: 'Room One', text }),
           },
         }],
       };
@@ -236,7 +237,8 @@ test('flow AI includes caller context and enforces the script send budget', asyn
   assert.equal(result, 'sent');
   assert.equal(budgetUsed, 1);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /^hello\n\[SEC:[A-Za-z0-9!@#$%^&*_\-+=?]{20}\]$/);
+  assert.match(sent[0], /^(あ+)\n\[SEC:[A-Za-z0-9!@#$%^&*_\-+=?]{20}\]$/);
+  assert.equal(sent[0].slice(0, sent[0].lastIndexOf('\n[SEC:')), text);
 });
 
 test('flow AI cancellation prevents pending tool calls from performing side effects', async () => {

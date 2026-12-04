@@ -73,6 +73,20 @@ test('sendScheduled easter egg shuffles whole graphemes and leaves the code inta
   securityCode(sent[0]);
 });
 
+test('sendScheduled accepts text longer than 2000 characters', async () => {
+  const sent = [];
+  const text = 'あ'.repeat(2500);
+  const client = makeChatClient(async (message) => sent.push(message));
+  ui.ok = () => {};
+
+  const result = await sendScheduled(client, 'Room', text);
+
+  assert.equal(result.sent, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].slice(0, sent[0].lastIndexOf('\n[SEC:')), text);
+  securityCode(sent[0]);
+});
+
 test('createNote uses the Square MID and adds the same outgoing security code', async () => {
   const calls = [];
   const client = {

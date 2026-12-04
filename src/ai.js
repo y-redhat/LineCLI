@@ -241,7 +241,6 @@ async function runAgentTool(client, name, args, {
     if (signal?.aborted) throw new Error('flowスクリプトが停止されました');
     assertAllowedChat(chat.mid);
     const text = requiredString(args.text, 'text');
-    if (text.length > 2000) throw new Error('送信本文は2000文字以内にしてください');
     if (typeof chat.chat?.sendMessage !== 'function') throw new Error('sendMessage が見つかりません');
     const expected = `SEND ${chat.mid}`;
     if (requireSendConfirmation) {

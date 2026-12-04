@@ -51,6 +51,7 @@ export function ascii() {
     ' | |    | ||  \\| |  _|  | |    | |    | |',
     ' | |___ | || |\\  | |___ | |___ | |___ | |',
     ' |_____|___|_| \\_|_____| \\____|_____|___|',
+    '             made by cobalt',
   ].join('\n') + '\x1b[0m');
   ui.out(`  LINECLI  v${packageJson.version}  (linejs 3.6.12 / Termux)\n`);
 }
